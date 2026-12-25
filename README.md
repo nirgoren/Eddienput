@@ -49,7 +49,7 @@ Hoykeys can be suppressed by toggling `Suppress Hotkeys` in the GUI window.
 ### Notation:  
 
 * *#* - Start a comment line
-* W*number* - Wait a certain number of frames (*number* being a positive integer)
+* W*number* - Wait a certain number of frames (*number* being a positive integer). Waits longer than one frame can't be combined with other inputs using *+*
 * *X* - Tap *X* and release the next frame
 * [*X*] - Hold *X*
 * ]*X*[ - Release *X*
@@ -129,6 +129,12 @@ endloop
 
 You can define symbols, reassign symbols to other buttons, and set up macros in a JSON config file (see configs\gg.json for an example).  
 The first line of a playback file should always be the path (absolute or relative) to the config file to be used.
+
+#### Macros:  
+
+* A macro name must be a single command, without spaces or a *+* outside brackets. For example `PP`, `[PP]` and `[A+B]` are valid names, `A+B` and `[A]+[B]` are not
+* A macro can't have the same name as a symbol or a direction. To reassign a symbol, change its button in `Symbols`
+* Macros can be combined and held like symbols. If `A` and `B` are single frame macros, `A+B`, `[A+B]` and `[A]+[B]` work without defining more macros
 
 #### Reserved symbols:  
 
