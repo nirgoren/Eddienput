@@ -74,12 +74,6 @@
     "*214214": "2 1 4 2 1 4",
     "SELECT": "select",
     "START": "start",
-    "BEEP": "beep",
-    "LP": "A",
-    "LK": "B",
-    "SP": "C",
-    "SK": "D",
-    "HP": "C",
-    "HK": "D"
+    "BEEP": "beep"
   }
 }

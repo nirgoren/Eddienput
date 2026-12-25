@@ -136,41 +136,72 @@ def play_queue():
     #     print("pressed:", button, val, t)
 
 
-# parse a string into a series of frame commands
+def is_wait(symbol):
+    return symbol == WAIT_CONST or (symbol.startswith(WAIT_CONST) and symbol[1:].isnumeric())
+
+
+# Keep '+' inside bracket groups.
+def split_commands(frame):
+    splits = frame.split('+')
+    commands = []
+    i = 0
+    while i < len(splits):
+        command = splits[i]
+        i += 1
+        if command.startswith('[') or command.startswith(']'):
+            closing = ']' if command.startswith('[') else '['
+            while i < len(splits) and not command.endswith(closing):
+                command += '+' + splits[i]
+                i += 1
+            if not command.endswith(closing):
+                raise ValueError('Did not find matching ' + closing)
+        commands.append(command)
+    return commands
+
+
+# Raise ValueError for macro names that would never match or that remap a symbol.
+def validate_macro_names(macros, symbols):
+    for name in macros:
+        if name.split() != [name] or split_commands(name) != [name]:
+            raise ValueError('Invalid macro name, must be a single command: ' + name)
+        symbol = name[1:-1] if name[0] in '[]' else name
+        if symbol in symbols:
+            raise ValueError('Invalid macro name, already defined as a symbol: ' + name)
+
+
+def expand_macros(frame, expanding=()):
+    expanded = []
+    for command in split_commands(frame):
+        if command in macros_map and command not in expanding:
+            nested = expanding + (command,)
+            expanded.append(' '.join(expand_macros(f, nested) for f in macros_map[command].split()))
+        elif command.startswith('[') or command.startswith(']'):
+            expanded.append(command[0] + expand_macros(command[1:-1], expanding) + command[-1])
+        elif command == WAIT_CONST and not expanding:
+            # Only macro values can use W without a number
+            raise ValueError('Invalid symbol: ' + command)
+        else:
+            expanded.append(command)
+    return '+'.join(expanded)
+
+
 def string_to_frames(s: str):
     moves = []
     if s == '':
-        s = 'W'
-    frames = s.split()
+        s = 'W1'
     res = []
-    for frame in frames:
-        if not frame.startswith(WAIT_CONST):
-            res.append(frame)
-        else:
-            if len(frame) == 1:
-                res.append(WAIT_CONST)
+    for script_frame in s.split():
+        for frame in expand_macros(script_frame).split():
+            if not is_wait(frame):
+                res.append(frame)
             else:
-                # support for Wn with n being a natural number
-                res.extend([WAIT_CONST for _ in range(int(frame[1:]))])
-    s = ' '.join(res)
-    for macro in macros_map:
-        s = s.replace(macro, macros_map[macro])
-    frames = s.split()
-    for frame in frames:
+                if len(frame) == 1:
+                    res.append(WAIT_CONST)
+                else:
+                    res.extend([WAIT_CONST for _ in range(int(frame[1:]))])
+    for frame in res:
         frame_moves = []
-        splits = frame.split('+')
-        i = 0
-        while i < len(splits):
-            command = splits[i]
-            i += 1
-            if command.startswith('['):
-                while not command.endswith(']'):
-                    command += '+' + splits[i]
-                    i += 1
-            elif command.startswith(']'):
-                while not command.endswith('['):
-                    command += '+' + splits[i]
-                    i += 1
+        for command in split_commands(frame):
             operation = 'tap'
             if command.startswith('[') or command.startswith(']'):
                 if command.startswith('['):
@@ -180,8 +211,12 @@ def string_to_frames(s: str):
                 command = command[1:-1]
             buttons = command.split('+')
             for button in buttons:
-                if button.startswith(WAIT_CONST):
-                    pass
+                if is_wait(button):
+                    # Waits on their own were already expanded to single frames
+                    if button != WAIT_CONST and int(button[1:]) > 1:
+                        raise ValueError(button + ' cannot be combined with other inputs: ' + frame)
+                elif button not in symbols_map:
+                    raise ValueError('Invalid symbol: ' + button)
                 else:
                     frame_moves.append((symbols_map[button], operation))
         moves.append(frame_moves)
@@ -365,39 +400,11 @@ def validate_playbacks() -> bool:
             else:
                 if not awaiting_option_declaration:
                     awaiting_option_definition = False
-                    frames = line.split()
-                    for frame in frames:
-                        splits = frame.split('+')
-                        j = 0
-                        while j < len(splits):
-                            command = splits[j]
-                            # Handle [] and ][
-                            j += 1
-                            if command.startswith('['):
-                                while j < len(splits) and not command.endswith(']'):
-                                    command += '+' + splits[j]
-                                    j += 1
-                                if not command.endswith(']'):
-                                    print('Line', i + 1, ': Did not find matching ]', file=writer)
-                                    print(command)
-                                    return False
-                            elif command.startswith(']'):
-                                while j < len(splits) and not command.endswith('['):
-                                    command += '+' + splits[j]
-                                    j += 1
-                                if not command.endswith('['):
-                                    print('Line', i + 1, ': Did not find matching [', file=writer)
-                                    return False
-                            if command.startswith('[') or command.startswith(']'):
-                                command = command[1:-1]
-                            # Split again to handle cases such as [A+B] in script
-                            symbols = command.split('+')
-                            for symbol in symbols:
-                                if symbol.startswith('W') and symbol[1:].isnumeric():
-                                    pass
-                                elif symbol not in symbols_map and symbol not in direction_maps and symbol not in macros_map:
-                                    print('Line', i + 1, ': Invalid symbol:', symbol, file=writer)
-                                    return False
+                    try:
+                        string_to_frames(line)
+                    except ValueError as e:
+                        print('Line', i + 1, ':', e, file=writer)
+                        return False
                 else:
                     print('Line', i + 1, ': expecting an option definition', file=writer)
                     return False
@@ -533,6 +540,12 @@ def load_config():
         print("Could not read file:", config_file, ':', e, file=writer)
         return False
     config = json.load(f)
+    try:
+        validate_macro_names(config["Macros"],
+                             {*config["Symbols"], *config["P1_directions"], *config["P2_directions"]})
+    except ValueError as e:
+        print('Invalid config', config_file, ':', e, file=writer)
+        return False
     if "FPS" in config:
         fps = config["FPS"]
     else:

@@ -9,6 +9,7 @@
     "A1": "BtnShoulderL",
     "A2": "TriggerL",
     "select": "BtnBack",
+    "start": "BtnStart",
     "beep": "sounds\\beep.wav",
     "beep1": "sounds\\beep_low.wav",
     "beep2": "sounds\\beep.wav",
